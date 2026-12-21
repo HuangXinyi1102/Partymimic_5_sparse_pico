@@ -1,0 +1,7 @@
+deploy/**/*.onnx filter=lfs diff=lfs merge=lfs -text
+deploy/**/*.whl filter=lfs diff=lfs merge=lfs -text
+deploy/**/*.so filter=lfs diff=lfs merge=lfs -text
+deploy/**/*.so.* filter=lfs diff=lfs merge=lfs -text
+deploy/**/*.a filter=lfs diff=lfs merge=lfs -text
+deploy/**/*.mjb filter=lfs diff=lfs merge=lfs -text
+deploy/g1_sparse5/g1_read_state filter=lfs diff=lfs merge=lfs -text

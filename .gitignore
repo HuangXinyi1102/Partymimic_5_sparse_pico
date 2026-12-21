@@ -20,3 +20,10 @@ results/
 *.pdf
 # virtual environment
 .venv/
+
+# Deployment runtime logs
+/deploy/**/*.log
+
+# Ruff cache
+.ruff_cache/
+/status

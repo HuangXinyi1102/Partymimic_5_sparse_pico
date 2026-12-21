@@ -1,0 +1,50 @@
+"""SIMULATION ONLY. All state and actuation are local MuJoCo arrays."""
+from pathlib import Path
+from collections import deque
+import ctypes as c,csv,time
+import numpy as np,mujoco as mj
+from scipy.spatial.transform import Rotation as R
+from buttons import Buttons
+import trt_local as trt
+out=Path('results')
+out.mkdir(exist_ok=True)
+step=c.CDLL('./mock.so').step
+step.argtypes=[c.c_int,np.ctypeslib.ndpointer(np.float64),np.ctypeslib.ndpointer(np.float64)]
+z=dict(np.load('inputs.npz'))
+refs=z['ref'];snaps=[z];DECIMATION=int(z['decimation'])
+m=mj.MjModel.from_binary_path('backpack.mjb')
+d=mj.MjData(m)
+gains=m.actuator_gainprm[:,0].copy(),m.actuator_biasprm[:,2].copy()
+print('SIMULATION ONLY | SONIC + TensorRT | MuJoCo',mj.__version__,'mass',m.body_mass.sum())
+assert abs(m.body_mass.sum()-34.731142)<.001
+expected=trt.data['action']
+actual=np.stack([trt.run(i).copy() for i in range(len(expected))])
+np.testing.assert_allclose(actual,expected,rtol=1e-4,atol=1e-4)
+print('80 samples max error',abs(actual-expected).max())
+class Sim:
+    def __init__(self):
+        for k in ('qpos','qvel','default','scale','controls','links'):setattr(self,k,z[k])
+        self.torso=int(z['torso'])
+        self.history=deque(maxlen=10)
+        self.elapsed=[]
+    def reset(self):
+        mj.mj_resetData(m,d)
+        self.history.clear()
+        self.action=np.zeros(29)
+    def step(self,push,r):
+        start=time.perf_counter()
+        rot=np.empty(9)
+        mj.mju_quat2Mat(rot,d.qpos[3:7])
+        obs=np.concatenate((d.qpos[self.qpos]-self.default,d.qvel[self.qvel],d.qvel[3:6],-rot[6:],self.action))
+        self.history.append((obs,np.r_[d.qpos[3:7],r[3:7]]))
+        while len(self.history)<10:self.history.append(self.history[0])
+        for key,seq in zip(('proprio','root_quat_hist'),zip(*self.history)):
+            trt.data[key][0]=np.concatenate(seq)
+        trt.data['ref_kp'][0]=r
+        self.action=trt.run(0).copy()
+        assert np.isfinite(self.action).all()
+        d.ctrl[:]=(self.default+self.scale*self.action)[self.controls]
+        mj.mj_step(m,d,nstep=DECIMATION)
+        d.xfrc_applied.fill(0)
+        self.elapsed.append(1000*(time.perf_counter()-start))
+s=Sim()
